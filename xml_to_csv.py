@@ -6,15 +6,15 @@ Processes WordPress XML export files and extracts post content into a CSV file
 with columns: Title, Slug, Content, Date, URL, Status, Category, Tags
 """
 
-import os
+import argparse
 import csv
+import os
+import re
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
-import re
-from html import unescape
-import argparse
 from datetime import datetime
+from html import unescape
 
 
 def clean_content(content):
@@ -108,7 +108,7 @@ def process_xml_file(xml_file, writer):
                     "Tags": ", ".join(tags),
                 }
             )
-        except Exception as e:
+        except (OSError, ValueError, csv.Error) as e:
             print(
                 f"Warning: skipping item '{item.findtext('title', '')}' in {xml_file}: {e}",
                 file=sys.stderr,
@@ -174,7 +174,7 @@ def main():
                         os.path.join(args.input_dir, filename), writer
                     )
                     total_errors += skipped
-                except Exception as e:
+                except (OSError, ET.ParseError, LookupError) as e:
                     print(f"Warning: skipping {filename}: {e}", file=sys.stderr)
                     total_errors += 1
 

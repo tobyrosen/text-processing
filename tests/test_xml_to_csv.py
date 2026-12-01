@@ -7,7 +7,6 @@ import pytest
 
 import xml_to_csv
 
-
 WP_NS = "http://wordpress.org/export/1.2/"
 CONTENT_NS = "http://purl.org/rss/1.0/modules/content/"
 
