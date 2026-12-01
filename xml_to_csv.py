@@ -12,9 +12,12 @@ import os
 import re
 import sys
 import tempfile
-import xml.etree.ElementTree as ET
 from datetime import datetime
 from html import unescape
+from xml.etree.ElementTree import ParseError
+
+from defusedxml.common import DefusedXmlException
+from defusedxml.ElementTree import parse
 
 
 def clean_content(content):
@@ -34,10 +37,9 @@ def process_xml_file(xml_file, writer):
     """Process a single XML file and write post entries to the CSV writer. Returns number of skipped items."""
     print(f"Processing {xml_file}...")
 
-    tree = ET.parse(xml_file)
-    root = tree.getroot()
+    tree = parse(xml_file, forbid_dtd=True)
 
-    channel = root.find("channel")
+    channel = tree.find("channel")
     if channel is None:
         print(f"Warning: No channel element found in {xml_file}")
         return 0
@@ -174,7 +176,7 @@ def main():
                         os.path.join(args.input_dir, filename), writer
                     )
                     total_errors += skipped
-                except (OSError, ET.ParseError, LookupError) as e:
+                except (OSError, ParseError, DefusedXmlException, LookupError) as e:
                     print(f"Warning: skipping {filename}: {e}", file=sys.stderr)
                     total_errors += 1
 

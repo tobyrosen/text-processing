@@ -31,14 +31,14 @@ text-processing/
 ├── LICENSE           # MIT License
 ├── README.md         # This documentation file
 ├── Raw_XML/          # Directory for WordPress XML export files (not included)
-├── requirements.txt  # Project dependencies (none required)
+├── requirements.txt  # Project dependencies
 └── xml_to_csv.py     # Main processing script
 ```
 
 ## Requirements
 
 - Python 3.6+
-- Standard library modules only (no external dependencies required)
+- `defusedxml` for safely parsing WordPress XML exports
 
 ## Installation
 
@@ -49,7 +49,11 @@ git clone https://github.com/rosenadvertising/text-processing.git
 cd text-processing
 ```
 
-No additional installation steps required.
+Install the Python dependency:
+
+```bash
+python -m pip install -r requirements.txt
+```
 
 ## Usage
 

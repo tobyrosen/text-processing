@@ -4,6 +4,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 import pytest
+from defusedxml.common import DTDForbidden
 
 import xml_to_csv
 
@@ -206,6 +207,14 @@ def test_process_xml_file_raises_for_malformed_xml(tmp_path):
     path = tmp_path / "broken.xml"
     path.write_text("<rss>", encoding="utf-8")
     with pytest.raises(ET.ParseError):
+        _process(path)
+
+
+def test_process_xml_file_rejects_doctype(tmp_path):
+    path = tmp_path / "with-doctype.xml"
+    path.write_text("<!DOCTYPE rss><rss><channel /></rss>", encoding="utf-8")
+
+    with pytest.raises(DTDForbidden):
         _process(path)
 
 
