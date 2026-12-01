@@ -1,2 +1,1 @@
-# No external dependencies required
-# This project uses only Python standard library modules
+defusedxml==0.7.1

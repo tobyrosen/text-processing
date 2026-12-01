@@ -6,15 +6,18 @@ Processes WordPress XML export files and extracts post content into a CSV file
 with columns: Title, Slug, Content, Date, URL, Status, Category, Tags
 """
 
-import os
+import argparse
 import csv
+import os
+import re
 import sys
 import tempfile
-import xml.etree.ElementTree as ET
-import re
-from html import unescape
-import argparse
 from datetime import datetime
+from html import unescape
+from xml.etree.ElementTree import ParseError
+
+from defusedxml.common import DefusedXmlException
+from defusedxml.ElementTree import parse
 
 
 def clean_content(content):
@@ -34,10 +37,9 @@ def process_xml_file(xml_file, writer):
     """Process a single XML file and write post entries to the CSV writer. Returns number of skipped items."""
     print(f"Processing {xml_file}...")
 
-    tree = ET.parse(xml_file)
-    root = tree.getroot()
+    tree = parse(xml_file, forbid_dtd=True)
 
-    channel = root.find("channel")
+    channel = tree.find("channel")
     if channel is None:
         print(f"Warning: No channel element found in {xml_file}")
         return 0
@@ -108,7 +110,7 @@ def process_xml_file(xml_file, writer):
                     "Tags": ", ".join(tags),
                 }
             )
-        except Exception as e:
+        except (OSError, ValueError, csv.Error) as e:
             print(
                 f"Warning: skipping item '{item.findtext('title', '')}' in {xml_file}: {e}",
                 file=sys.stderr,
@@ -174,7 +176,7 @@ def main():
                         os.path.join(args.input_dir, filename), writer
                     )
                     total_errors += skipped
-                except Exception as e:
+                except (OSError, ParseError, DefusedXmlException, LookupError) as e:
                     print(f"Warning: skipping {filename}: {e}", file=sys.stderr)
                     total_errors += 1
 
