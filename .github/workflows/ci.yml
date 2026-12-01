@@ -11,4 +11,4 @@ permissions:
 
 jobs:
   ci:
-    uses: tobyrosen/oss-workflows/.github/workflows/ci.yml@2d89bb81de1c109c4c5e0fdda3264c2a7fca9336 # v4.3
+    uses: tobyrosen/oss-workflows/.github/workflows/ci.yml@0be377b28016a09f82de723558a5c1fa965f27e4 # v4.3
