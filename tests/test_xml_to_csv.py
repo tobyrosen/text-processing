@@ -1,5 +1,6 @@
 import csv
 import io
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
@@ -72,6 +73,22 @@ def _process(path):
     [
         ("<p>Hello <strong>world</strong></p>", "Hello world"),
         ("[gallery ids='1,2'] Caption [/gallery]", "Caption"),
+        (
+            "Sample [emphasis added] [sic] text [citation omitted].",
+            "Sample [emphasis added] [sic] text [citation omitted].",
+        ),
+        (
+            (
+                '[vc_row css="a"][vc_column][vc_column_text]Quote [sic] '
+                '[caption id="x"]Photo[/caption][/vc_column_text][/vc_column][/vc_row]'
+            ),
+            "Quote [sic] Photo",
+        ),
+        (
+            "[gallery ids='1,2' /] [gallery_note] [captioned] [unknown x=2]",
+            "[gallery_note] [captioned] [unknown x=2]",
+        ),
+        ("[audio src='a.mp3' /] [embed]Link[/embed] [video]", "Link"),
         ("Keep [Note] and [Update: today]", "Keep [Note] and [Update: today]"),
         ("A&nbsp;&amp; B\n\t C", "A & B C"),
         ("&lt;b&gt;escaped markup&lt;/b&gt;", "<b>escaped markup</b>"),
@@ -136,6 +153,97 @@ def test_process_xml_file_extracts_posts_taxonomy_and_dates(tmp_path):
     ]
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        "=1+1",
+        "+cmd|' /C calc'!A0",
+        "-2+3",
+        "@SUM(A1:A2)",
+        "\t=1+1",
+        "  =HYPERLINK(...)",
+        '\u00a0=HYPERLINK("https://example.test", "Example")',
+        " \x7f\ufeff@SUM(A1:A2)",
+    ],
+)
+def test_process_xml_file_neutralizes_formulas_in_every_column(tmp_path, value):
+    taxonomy = f"""
+      <category domain="category">{value}</category>
+      <category domain="category">News</category>
+      <category domain="post_tag">{value}</category>
+      <category domain="post_tag">Travel</category>
+    """
+    post = _item(
+        title=value,
+        slug=value,
+        content=f"<p>{value}</p>",
+        date=value,
+        link=value,
+        status=value,
+        taxonomy=taxonomy,
+    )
+    path = tmp_path / "export.xml"
+    path.write_text(_feed(post), encoding="utf-8")
+
+    skipped, rows = _process(path)
+
+    quoted = "'" + value
+    assert skipped == 0
+    assert rows == [
+        {
+            "Title": quoted,
+            "Slug": quoted,
+            "Content": "'" + value.lstrip(),  # Content whitespace is normalized.
+            "Date": quoted,
+            "URL": quoted,
+            "Status": quoted,
+            "Category": quoted + ", News",
+            "Tags": quoted + ", Travel",
+        }
+    ]
+
+
+def test_process_xml_file_checks_final_cell_values_and_preserves_safe_text(tmp_path):
+    # A character reference preserves CR through XML line-ending normalization.
+    post = _item(
+        title="\tTitle",
+        slug=" &#13;slug",
+        content="<p>&#61;1+1</p>",
+        link="https://example.test/?q=1+1",
+        status="'=already quoted",
+        taxonomy='<category domain="category">  A+B</category>',
+    )
+    empty_fields = _item(slug="", date="", link="", status="")
+    path = tmp_path / "export.xml"
+    path.write_text(_feed(post + empty_fields), encoding="utf-8")
+
+    skipped, rows = _process(path)
+
+    assert skipped == 0
+    assert rows == [
+        {
+            "Title": "'\tTitle",
+            "Slug": "' \rslug",
+            "Content": "'=1+1",
+            "Date": "2026-07-23",
+            "URL": "https://example.test/?q=1+1",
+            "Status": "'=already quoted",
+            "Category": "  A+B",
+            "Tags": "",
+        },
+        {
+            "Title": "Example Post",
+            "Slug": "",
+            "Content": "Hello",
+            "Date": "",
+            "URL": "",
+            "Status": "",
+            "Category": "",
+            "Tags": "",
+        },
+    ]
+
+
 def test_process_xml_file_handles_missing_optional_elements(tmp_path):
     path = tmp_path / "minimal.xml"
     path.write_text(
@@ -166,15 +274,67 @@ def test_process_xml_file_handles_missing_optional_elements(tmp_path):
     ]
 
 
-def test_process_xml_file_warns_when_channel_is_missing(tmp_path, capsys):
+def test_process_xml_file_rejects_missing_channel(tmp_path):
     path = tmp_path / "no-channel.xml"
     path.write_text("<rss><not-channel /></rss>", encoding="utf-8")
 
-    skipped, rows = _process(path)
+    with pytest.raises(ET.ParseError, match="No channel"):
+        _process(path)
 
-    assert skipped == 0
-    assert rows == []
-    assert "Warning: No channel element found" in capsys.readouterr().out
+
+def _run_cli(input_dir, output):
+    return subprocess.run(
+        [
+            sys.executable,
+            xml_to_csv.__file__,
+            "--input-dir",
+            str(input_dir),
+            "--output-file",
+            str(output),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+@pytest.mark.parametrize("broken", ["<rss>", "<rss><other /></rss>"])
+@pytest.mark.parametrize("include_good", [False, True])
+def test_cli_invalid_export_preserves_existing_csv(tmp_path, broken, include_good):
+    (tmp_path / "bad.xml").write_text(broken, encoding="utf-8")
+    if include_good:
+        (tmp_path / "good.xml").write_text(_feed(_item()), encoding="utf-8")
+    output = tmp_path / "result.csv"
+    sentinel = b"Title,Slug\r\nOriginal,original\r\n"
+    output.write_bytes(sentinel)
+
+    result = _run_cli(tmp_path, output)
+
+    assert result.returncode == 1
+    assert "bad.xml" in result.stderr
+    assert output.read_bytes() == sentinel
+    assert not list(tmp_path.glob("*.csv.tmp"))
+
+
+def test_cli_invalid_export_leaves_no_new_csv(tmp_path):
+    (tmp_path / "bad.xml").write_text("<rss />", encoding="utf-8")
+    output = tmp_path / "result.csv"
+    assert _run_cli(tmp_path, output).returncode == 1
+    assert not output.exists()
+    assert not list(tmp_path.glob("*.csv.tmp"))
+
+
+def test_cli_valid_empty_channel_produces_header(tmp_path):
+    (tmp_path / "empty.xml").write_text(_feed(""), encoding="utf-8")
+    output = tmp_path / "result.csv"
+    output.write_bytes(b"previous")
+    result = _run_cli(tmp_path, output)
+
+    assert result.returncode == 0, result.stderr
+    assert output.read_text(encoding="utf-8").splitlines() == [
+        "Title,Slug,Content,Date,URL,Status,Category,Tags"
+    ]
+    assert not list(tmp_path.glob("*.csv.tmp"))
 
 
 def test_process_xml_file_counts_a_bad_item_and_continues(tmp_path, capsys):

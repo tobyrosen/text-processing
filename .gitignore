@@ -27,6 +27,10 @@ var/
 ._*
 
 # Data files
+/Raw_XML/
+*.xml
+*.XML
+*.csv.tmp
 processed_content.csv
 *.csv
 
