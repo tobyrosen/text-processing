@@ -20,7 +20,6 @@ from xml.etree.ElementTree import ParseError
 from defusedxml.common import DefusedXmlException
 from defusedxml.ElementTree import parse
 
-
 # Only remove known tags. An arbitrary bracketed phrase can be a quotation.
 SHORTCODE = re.compile(
     r"\[/?(?:audio|caption|embed|gallery|playlist|video|wp_caption|"

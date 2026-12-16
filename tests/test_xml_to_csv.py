@@ -78,8 +78,10 @@ def _process(path):
             "Sample [emphasis added] [sic] text [citation omitted].",
         ),
         (
-            '[vc_row css="a"][vc_column][vc_column_text]Quote [sic] '
-            '[caption id="x"]Photo[/caption][/vc_column_text][/vc_column][/vc_row]',
+            (
+                '[vc_row css="a"][vc_column][vc_column_text]Quote [sic] '
+                '[caption id="x"]Photo[/caption][/vc_column_text][/vc_column][/vc_row]'
+            ),
             "Quote [sic] Photo",
         ),
         (
@@ -292,6 +294,7 @@ def _run_cli(input_dir, output):
         ],
         capture_output=True,
         text=True,
+        check=False,
     )
 
 
