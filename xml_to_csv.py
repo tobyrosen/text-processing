@@ -12,6 +12,7 @@ import os
 import re
 import sys
 import tempfile
+import unicodedata
 from datetime import datetime
 from html import unescape
 from xml.etree.ElementTree import ParseError
@@ -20,17 +21,38 @@ from defusedxml.common import DefusedXmlException
 from defusedxml.ElementTree import parse
 
 
+# Only remove known tags. An arbitrary bracketed phrase can be a quotation.
+SHORTCODE = re.compile(
+    r"\[/?(?:audio|caption|embed|gallery|playlist|video|wp_caption|"
+    r"vc_row|vc_row_inner|vc_column|vc_column_inner|vc_column_text|"
+    r"vc_single_image|vc_empty_space|vc_separator|vc_btn|vc_custom_heading)"
+    r"(?:\s[^\]]*)?/?\]"
+)
+
+
 def clean_content(content):
     """Strip HTML tags, WordPress shortcodes, and normalize whitespace."""
     content = re.sub(
         r"<[a-zA-Z/][^>]*>", " ", content
     )  # strip tags before entity decode to preserve escaped HTML as text
-    content = re.sub(
-        r"\[/?[a-z_][^\]]*\]", " ", content
-    )  # remove WP shortcodes (lowercase names only — avoids [Note], [Update], etc.)
+    content = SHORTCODE.sub(" ", content)
     content = unescape(content)  # decode HTML entities after tag removal
     content = re.sub(r"\s+", " ", content).strip()
     return content
+
+
+def neutralize_csv_cell(value: str | None) -> str:
+    """Prefix potential spreadsheet formulas without stripping the cell text."""
+    if not value:
+        return ""
+
+    for char in value:
+        if char in "=+-@\t\r":
+            return "'" + value
+        # Look past leading whitespace, controls and format characters such as a BOM.
+        if not char.isspace() and unicodedata.category(char) not in ("Cc", "Cf"):
+            break
+    return value
 
 
 def process_xml_file(xml_file, writer):
@@ -41,8 +63,7 @@ def process_xml_file(xml_file, writer):
 
     channel = tree.find("channel")
     if channel is None:
-        print(f"Warning: No channel element found in {xml_file}")
-        return 0
+        raise ParseError("No channel element found")
 
     namespaces = {
         "content": "http://purl.org/rss/1.0/modules/content/",
@@ -98,17 +119,18 @@ def process_xml_file(xml_file, writer):
                 elif domain == "post_tag" and cat.text:
                     tags.append(cat.text)
 
+            row = {
+                "Title": title,
+                "Slug": slug,
+                "Content": content,
+                "Date": date,
+                "URL": url,
+                "Status": status,
+                "Category": ", ".join(categories),
+                "Tags": ", ".join(tags),
+            }
             writer.writerow(
-                {
-                    "Title": title,
-                    "Slug": slug,
-                    "Content": content,
-                    "Date": date,
-                    "URL": url,
-                    "Status": status,
-                    "Category": ", ".join(categories),
-                    "Tags": ", ".join(tags),
-                }
+                {key: neutralize_csv_cell(value) for key, value in row.items()}
             )
         except (OSError, ValueError, csv.Error) as e:
             print(
@@ -170,6 +192,7 @@ def main():
         with os.fdopen(tmp_fd, "w", newline="", encoding="utf-8") as csvfile:
             writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
             writer.writeheader()
+            header_end = csvfile.tell()
             for filename in xml_files:
                 try:
                     skipped = process_xml_file(
@@ -180,17 +203,33 @@ def main():
                     print(f"Warning: skipping {filename}: {e}", file=sys.stderr)
                     total_errors += 1
 
-        os.replace(tmp_path, args.output_file)
-    except Exception:
-        os.unlink(tmp_path)
-        raise
+            has_rows = csvfile.tell() > header_end
 
-    if total_errors:
-        print(
-            f"Processing complete with {total_errors} error(s). Output saved to {args.output_file}",
-            file=sys.stderr,
-        )
-        sys.exit(1)
+        if total_errors:
+            message = "No output written"
+            if has_rows:
+                # Publish partial results only to a new path. A check followed
+                # by replace could overwrite a file created between the two.
+                try:
+                    os.link(tmp_path, args.output_file)
+                except FileExistsError:
+                    message = "Existing output preserved"
+                except OSError as exc:
+                    message = f"Cannot publish partial output: {exc}"
+                else:
+                    message = f"Partial output saved to {args.output_file}"
+            print(
+                f"Processing complete with {total_errors} error(s). {message}",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+
+        os.replace(tmp_path, args.output_file)
+        tmp_path = None
+    finally:
+        if tmp_path is not None:
+            os.unlink(tmp_path)
+
     print(f"Processing complete. Output saved to {args.output_file}")
 
 

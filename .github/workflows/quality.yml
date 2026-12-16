@@ -1,3 +1,4 @@
+# fleet-ci: allow-hosted
 name: Repository quality
 
 on:
@@ -11,7 +12,6 @@ permissions:
 
 jobs:
   pre-commit:
-    # Fleet CI runs formatting hooks only as an advisory check.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,7 +27,6 @@ jobs:
       - run: pre-commit run --all-files --show-diff-on-failure
 
   dependency-review:
-    # Retain GitHub's PR dependency-diff check in addition to the fleet scans.
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request'
     steps:

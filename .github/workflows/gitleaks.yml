@@ -1,3 +1,4 @@
+# fleet-ci: allow-hosted
 name: gitleaks
 on: [push, pull_request]
 jobs:
